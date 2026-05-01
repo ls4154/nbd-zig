@@ -8,6 +8,7 @@ pub const Error = error{
     UnknownArgument,
     InvalidSize,
     SizeOverflow,
+    SizeNotAllowedWithFile,
 };
 
 /// Returned string fields borrow from `args`; keep that argv storage alive
@@ -18,6 +19,8 @@ pub fn parse(args: []const []const u8) !server.Config {
         .size = 64 * 1024 * 1024,
     };
     var read_only = false;
+    var size_was_set = false;
+    var file_path: ?[]const u8 = null;
 
     var i: usize = 0;
     while (i < args.len) {
@@ -34,15 +37,23 @@ pub fn parse(args: []const []const u8) !server.Config {
             i += 1;
             if (i >= args.len) return error.MissingValue;
             export_info.size = try parseSize(args[i]);
+            size_was_set = true;
         } else if (std.mem.startsWith(u8, arg, "--size=")) {
             export_info.size = try parseSize(arg["--size=".len..]);
+            size_was_set = true;
         } else if (std.mem.eql(u8, arg, "--export")) {
             i += 1;
             if (i >= args.len) return error.MissingValue;
             export_info.name = args[i];
         } else if (std.mem.startsWith(u8, arg, "--export=")) {
             export_info.name = arg["--export=".len..];
-        } else if (std.mem.eql(u8, arg, "--writable") or std.mem.eql(u8, arg, "--memory")) {
+        } else if (std.mem.eql(u8, arg, "--file")) {
+            i += 1;
+            if (i >= args.len) return error.MissingValue;
+            file_path = args[i];
+        } else if (std.mem.startsWith(u8, arg, "--file=")) {
+            file_path = arg["--file=".len..];
+        } else if (std.mem.eql(u8, arg, "--writable")) {
             read_only = false;
         } else if (std.mem.eql(u8, arg, "--read-only")) {
             read_only = true;
@@ -52,16 +63,19 @@ pub fn parse(args: []const []const u8) !server.Config {
         i += 1;
     }
 
+    if (file_path != null and size_was_set) return error.SizeNotAllowedWithFile;
+
     return .{
         .listen_address = listen_address,
         .export_info = export_info,
         .read_only = read_only,
+        .file_path = file_path,
     };
 }
 
 pub fn printUsage() void {
     std.debug.print(
-        \\usage: nbd [--listen IP:PORT] [--size SIZE] [--export NAME] [--read-only]
+        \\usage: nbd [--listen IP:PORT] [--size SIZE] [--export NAME] [--file PATH] [--read-only]
         \\
         \\Defaults:
         \\  --listen 127.0.0.1:10809
@@ -70,6 +84,8 @@ pub fn printUsage() void {
         \\  writable in-memory export
         \\
         \\SIZE accepts optional K, M, or G suffixes using powers of 1024.
+        \\With --file, PATH must already exist and its current size is exported.
+        \\--size cannot be combined with --file.
         \\Use --read-only to advertise and enforce a read-only export.
         \\
     , .{});
@@ -123,4 +139,18 @@ test "parse read-only mode" {
     const config = try parse(&.{"--read-only"});
 
     try std.testing.expect(config.read_only);
+}
+
+test "parse file storage" {
+    const config = try parse(&.{ "--file", "disk.img" });
+
+    try std.testing.expectEqualStrings("disk.img", config.file_path.?);
+}
+
+test "parse rejects size with file storage" {
+    try std.testing.expectError(error.SizeNotAllowedWithFile, parse(&.{ "--file", "disk.img", "--size", "8M" }));
+}
+
+test "parse rejects removed memory alias" {
+    try std.testing.expectError(error.UnknownArgument, parse(&.{"--memory"}));
 }

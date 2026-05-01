@@ -19,16 +19,20 @@ pub const Error = error{
     ReadFailedAfterReply,
 } || std.net.Stream.ReadError || std.net.Stream.WriteError || handshake.Error || option.DecodeError || transmission.DecodeError || option.PayloadLengthError || transmission.PayloadLengthError || storage.Error;
 
+pub const Capabilities = struct {
+    transmission_flags: u16,
+};
+
 const Negotiated = struct {
     client_flags: u32,
 };
 
-pub fn handle(stream: std.net.Stream, export_info: export_mod.Export, backing: storage.Device) Error!void {
-    _ = try negotiate(stream, export_info);
-    try transmissionLoop(stream, export_info, backing);
+pub fn handle(stream: std.net.Stream, export_info: export_mod.Export, device: storage.Device, capabilities: Capabilities) Error!void {
+    _ = try negotiate(stream, export_info, capabilities);
+    try transmissionLoop(stream, export_info, device);
 }
 
-fn negotiate(stream: std.net.Stream, export_info: export_mod.Export) Error!Negotiated {
+fn negotiate(stream: std.net.Stream, export_info: export_mod.Export, capabilities: Capabilities) Error!Negotiated {
     const server_flags = constants.handshake_flags.fixed_newstyle | constants.handshake_flags.no_zeroes;
 
     var greeting: [handshake.server_greeting_len]u8 = undefined;
@@ -54,7 +58,7 @@ fn negotiate(stream: std.net.Stream, export_info: export_mod.Export) Error!Negot
                 const response_len = try handshake.encodeExportNameResponse(
                     &response,
                     export_info.size,
-                    export_info.transmission_flags,
+                    capabilities.transmission_flags,
                     include_zeroes,
                 );
                 try stream.writeAll(response[0..response_len]);
@@ -100,7 +104,7 @@ fn sendOptionReply(stream: std.net.Stream, request_option: constants.Option, rep
     try stream.writeAll(&response);
 }
 
-fn transmissionLoop(stream: std.net.Stream, export_info: export_mod.Export, backing: storage.Device) Error!void {
+fn transmissionLoop(stream: std.net.Stream, export_info: export_mod.Export, device: storage.Device) Error!void {
     var header_buf: [transmission.RequestHeader.wire_len]u8 = undefined;
 
     while (true) {
@@ -108,8 +112,8 @@ fn transmissionLoop(stream: std.net.Stream, export_info: export_mod.Export, back
         const request = try transmission.RequestHeader.decode(&header_buf);
 
         switch (request.command) {
-            .read => try handleRead(stream, export_info, backing, request),
-            .write => try handleWrite(stream, export_info, backing, request),
+            .read => try handleRead(stream, export_info, device, request),
+            .write => try handleWrite(stream, export_info, device, request),
             .disc => return,
             else => try sendSimpleReply(stream, .{
                 .reply_error = .einval,
@@ -119,7 +123,7 @@ fn transmissionLoop(stream: std.net.Stream, export_info: export_mod.Export, back
     }
 }
 
-fn handleRead(stream: std.net.Stream, export_info: export_mod.Export, backing: storage.Device, request: transmission.RequestHeader) Error!void {
+fn handleRead(stream: std.net.Stream, export_info: export_mod.Export, device: storage.Device, request: transmission.RequestHeader) Error!void {
     if (request.command_flags != 0) {
         try sendSimpleReply(stream, .{ .reply_error = .einval, .cookie = request.cookie });
         return;
@@ -135,9 +139,9 @@ fn handleRead(stream: std.net.Stream, export_info: export_mod.Export, backing: s
         return;
     };
 
-    // With simple replies, any backing read failure after an OK header requires
-    // a hard disconnect. Current in-tree backings are infallible after this
-    // range check; fallible backing should pre-buffer or use structured replies.
+    // With simple replies, any storage read failure after an OK header requires
+    // a hard disconnect. Current in-tree storage devices are infallible after
+    // this range check; fallible storage should pre-buffer or use structured replies.
     try sendSimpleReply(stream, .{ .reply_error = .ok, .cookie = request.cookie });
 
     var remaining = total_len;
@@ -146,14 +150,14 @@ fn handleRead(stream: std.net.Stream, export_info: export_mod.Export, backing: s
     while (remaining > 0) {
         const chunk_len = @min(remaining, buf.len);
         const chunk = buf[0..chunk_len];
-        backing.read(offset, chunk) catch return error.ReadFailedAfterReply;
+        device.read(offset, chunk) catch return error.ReadFailedAfterReply;
         try stream.writeAll(chunk);
         remaining -= chunk_len;
         offset += @intCast(chunk_len);
     }
 }
 
-fn handleWrite(stream: std.net.Stream, export_info: export_mod.Export, backing: storage.Device, request: transmission.RequestHeader) Error!void {
+fn handleWrite(stream: std.net.Stream, export_info: export_mod.Export, device: storage.Device, request: transmission.RequestHeader) Error!void {
     // If this cast fails, the payload length is unknown for this target and the
     // stream cannot be kept synchronized; hard disconnect is the only safe path.
     const payload_len = std.math.cast(usize, request.length) orelse return error.RequestLengthTooLarge;
@@ -164,7 +168,7 @@ fn handleWrite(stream: std.net.Stream, export_info: export_mod.Export, backing: 
         return;
     }
 
-    if (backing.isReadOnly()) {
+    if (device.isReadOnly()) {
         try discardExact(stream, payload_len);
         try sendSimpleReply(stream, .{ .reply_error = .eperm, .cookie = request.cookie });
         return;
@@ -187,7 +191,7 @@ fn handleWrite(stream: std.net.Stream, export_info: export_mod.Export, backing: 
         try readExact(stream, chunk);
 
         if (reply_error == .ok) {
-            backing.write(offset, chunk) catch |err| {
+            device.write(offset, chunk) catch |err| {
                 reply_error = mapWriteError(err);
             };
         }

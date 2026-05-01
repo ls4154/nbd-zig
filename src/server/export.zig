@@ -1,11 +1,8 @@
 const std = @import("std");
 
-const constants = @import("../proto/constants.zig");
-
 pub const Export = struct {
     name: []const u8 = "",
     size: u64,
-    transmission_flags: u16 = constants.transmission_flags.has_flags | constants.transmission_flags.read_only,
 
     pub fn acceptsName(self: Export, requested: []const u8) bool {
         return std.mem.eql(u8, self.name, requested);

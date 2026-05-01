@@ -1,7 +1,7 @@
 const std = @import("std");
 const nbd = @import("nbd");
 
-pub fn main() !void {
+pub fn main() !u8 {
     var gpa = std.heap.GeneralPurposeAllocator(.{}){};
     defer _ = gpa.deinit();
 
@@ -12,10 +12,28 @@ pub fn main() !void {
     const config = nbd.cli.parse(argv[1..]) catch |err| switch (err) {
         error.HelpRequested => {
             nbd.cli.printUsage();
-            return;
+            return 0;
         },
-        else => return err,
+        else => {
+            printParseError(err);
+            return 1;
+        },
     };
 
-    try nbd.server.run(config, allocator);
+    nbd.server.run(config, allocator) catch |err| {
+        std.debug.print("nbd server failed: {s}\n", .{@errorName(err)});
+        return 1;
+    };
+    return 0;
+}
+
+fn printParseError(err: anyerror) void {
+    switch (err) {
+        error.MissingValue => std.debug.print("invalid arguments: missing value\n", .{}),
+        error.UnknownArgument => std.debug.print("invalid arguments: unknown argument\n", .{}),
+        error.InvalidSize => std.debug.print("invalid arguments: invalid size\n", .{}),
+        error.SizeOverflow => std.debug.print("invalid arguments: size overflow\n", .{}),
+        error.SizeNotAllowedWithFile => std.debug.print("invalid arguments: --size cannot be combined with --file\n", .{}),
+        else => std.debug.print("invalid arguments: {s}\n", .{@errorName(err)}),
+    }
 }
