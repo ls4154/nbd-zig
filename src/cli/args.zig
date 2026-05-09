@@ -75,7 +75,7 @@ pub fn parse(args: []const []const u8) !server.Config {
 
 pub fn printUsage() void {
     std.debug.print(
-        \\usage: nbd [--listen IP:PORT] [--size SIZE] [--export NAME] [--file PATH] [--read-only]
+        \\usage: nbd-server [--listen IP:PORT] [--size SIZE] [--export NAME] [--file PATH] [--read-only]
         \\
         \\Defaults:
         \\  --listen 127.0.0.1:10809

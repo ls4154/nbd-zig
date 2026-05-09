@@ -8,10 +8,10 @@ pub fn build(b: *std.Build) void {
         .target = target,
     });
 
-    const exe = b.addExecutable(.{
-        .name = "nbd",
+    const server_exe = b.addExecutable(.{
+        .name = "nbd-server",
         .root_module = b.createModule(.{
-            .root_source_file = b.path("src/main.zig"),
+            .root_source_file = b.path("src/nbd-server.zig"),
             .target = target,
             .optimize = optimize,
             .imports = &.{
@@ -20,11 +20,11 @@ pub fn build(b: *std.Build) void {
         }),
     });
 
-    b.installArtifact(exe);
+    b.installArtifact(server_exe);
 
-    const run_step = b.step("run", "Run the app");
+    const run_step = b.step("run", "Run nbd-server");
 
-    const run_cmd = b.addRunArtifact(exe);
+    const run_cmd = b.addRunArtifact(server_exe);
     run_step.dependOn(&run_cmd.step);
 
     run_cmd.step.dependOn(b.getInstallStep());
@@ -40,7 +40,7 @@ pub fn build(b: *std.Build) void {
     const run_mod_tests = b.addRunArtifact(mod_tests);
 
     const exe_tests = b.addTest(.{
-        .root_module = exe.root_module,
+        .root_module = server_exe.root_module,
     });
 
     const run_exe_tests = b.addRunArtifact(exe_tests);
