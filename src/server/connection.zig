@@ -19,20 +19,16 @@ pub const Error = error{
     ReadFailedAfterReply,
 } || std.net.Stream.ReadError || std.net.Stream.WriteError || handshake.Error || option.DecodeError || transmission.DecodeError || option.PayloadLengthError || transmission.PayloadLengthError || storage.Error;
 
-pub const Capabilities = struct {
-    transmission_flags: u16,
-};
-
 const Negotiated = struct {
     client_flags: u32,
 };
 
-pub fn handle(stream: std.net.Stream, export_info: export_mod.Export, device: storage.Device, capabilities: Capabilities) Error!void {
-    _ = try negotiate(stream, export_info, capabilities);
+pub fn handle(stream: std.net.Stream, export_info: export_mod.Export, device: storage.Device) Error!void {
+    _ = try negotiate(stream, export_info);
     try transmissionLoop(stream, export_info, device);
 }
 
-fn negotiate(stream: std.net.Stream, export_info: export_mod.Export, capabilities: Capabilities) Error!Negotiated {
+fn negotiate(stream: std.net.Stream, export_info: export_mod.Export) Error!Negotiated {
     const server_flags = constants.handshake_flags.fixed_newstyle | constants.handshake_flags.no_zeroes;
 
     var greeting: [handshake.server_greeting_len]u8 = undefined;
@@ -58,7 +54,7 @@ fn negotiate(stream: std.net.Stream, export_info: export_mod.Export, capabilitie
                 const response_len = try handshake.encodeExportNameResponse(
                     &response,
                     export_info.size,
-                    capabilities.transmission_flags,
+                    export_info.transmission_flags,
                     include_zeroes,
                 );
                 try stream.writeAll(response[0..response_len]);
@@ -86,7 +82,7 @@ fn readAndValidateExportName(stream: std.net.Stream, request: option.RequestHead
     try readExact(stream, name);
 
     if (std.mem.indexOfScalar(u8, name, 0) != null) return error.InvalidExportName;
-    if (!export_info.acceptsName(name)) return error.InvalidExportName;
+    if (!std.mem.eql(u8, export_info.name, name)) return error.InvalidExportName;
 }
 
 fn discardOptionPayload(stream: std.net.Stream, request: option.RequestHeader) Error!void {

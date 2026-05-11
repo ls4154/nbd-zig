@@ -20,7 +20,7 @@ pub fn main() !u8 {
         },
     };
 
-    nbd.server.run(config, allocator) catch |err| {
+    nbd.server.run(config) catch |err| {
         std.debug.print("nbd server failed: {s}\n", .{@errorName(err)});
         return 1;
     };
@@ -31,9 +31,7 @@ fn printParseError(err: anyerror) void {
     switch (err) {
         error.MissingValue => std.debug.print("invalid arguments: missing value\n", .{}),
         error.UnknownArgument => std.debug.print("invalid arguments: unknown argument\n", .{}),
-        error.InvalidSize => std.debug.print("invalid arguments: invalid size\n", .{}),
-        error.SizeOverflow => std.debug.print("invalid arguments: size overflow\n", .{}),
-        error.SizeNotAllowedWithFile => std.debug.print("invalid arguments: --size cannot be combined with --file\n", .{}),
+        error.FileRequired => std.debug.print("invalid arguments: --file is required\n", .{}),
         else => std.debug.print("invalid arguments: {s}\n", .{@errorName(err)}),
     }
 }
