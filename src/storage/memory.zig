@@ -44,6 +44,10 @@ pub const Device = struct {
         @memcpy(self.data[start .. start + data.len], data);
     }
 
+    pub fn flush(self: *Device) storage.Error!void {
+        _ = self;
+    }
+
     pub fn storageDevice(self: *Device) storage.Device {
         return .{
             .ptr = self,
@@ -57,6 +61,7 @@ const vtable = storage.VTable{
     .is_read_only = isReadOnly,
     .read = read,
     .write = write,
+    .flush = flush,
 };
 
 fn cast(ptr: *anyopaque) *Device {
@@ -77,6 +82,10 @@ fn read(ptr: *anyopaque, offset: u64, out: []u8) storage.Error!void {
 
 fn write(ptr: *anyopaque, offset: u64, data: []const u8) storage.Error!void {
     return cast(ptr).write(offset, data);
+}
+
+fn flush(ptr: *anyopaque) storage.Error!void {
+    return cast(ptr).flush();
 }
 
 test "memory storage starts zeroed and reads written data" {
@@ -112,6 +121,7 @@ test "memory storage works through storage interface" {
     try std.testing.expectEqual(@as(u64, 16), device.size());
 
     try device.write(0, "zig");
+    try device.flush();
     var buf: [3]u8 = undefined;
     try device.read(0, &buf);
     try std.testing.expectEqualSlices(u8, "zig", &buf);

@@ -40,6 +40,10 @@ pub const Device = struct {
         self.file.pwriteAll(data, offset) catch return error.InputOutput;
     }
 
+    pub fn flush(self: *Device) storage.Error!void {
+        self.file.sync() catch return error.InputOutput;
+    }
+
     pub fn storageDevice(self: *Device) storage.Device {
         return .{
             .ptr = self,
@@ -53,6 +57,7 @@ const vtable = storage.VTable{
     .is_read_only = isReadOnly,
     .read = read,
     .write = write,
+    .flush = flush,
 };
 
 fn cast(ptr: *anyopaque) *Device {
@@ -73,6 +78,10 @@ fn read(ptr: *anyopaque, offset: u64, out: []u8) storage.Error!void {
 
 fn write(ptr: *anyopaque, offset: u64, data: []const u8) storage.Error!void {
     return cast(ptr).write(offset, data);
+}
+
+fn flush(ptr: *anyopaque) storage.Error!void {
+    return cast(ptr).flush();
 }
 
 test "file storage opens existing writable file" {
@@ -124,6 +133,7 @@ test "file storage supports read-only mode" {
     try std.testing.expect(device.storageDevice().isReadOnly());
     try std.testing.expectEqual(@as(u64, 8), device.size());
     try std.testing.expectError(error.ReadOnly, device.write(0, "x"));
+    try device.storageDevice().flush();
 }
 
 test "file storage rejects out-of-range access" {
@@ -145,6 +155,25 @@ test "file storage rejects out-of-range access" {
     try device.read(4, &buf);
     try std.testing.expectError(error.OutOfRange, device.read(5, &buf));
     try std.testing.expectError(error.OutOfRange, device.write(5, "abcd"));
+}
+
+test "file storage flushes through storage interface" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const file = try tmp.dir.createFile("disk.img", .{ .read = true });
+    defer file.close();
+    try file.writeAll("existing");
+
+    var path_buf: [std.fs.max_path_bytes]u8 = undefined;
+    const path = try tmpDiskPath(&tmp, &path_buf);
+
+    var file_device = try Device.init(path, false);
+    defer file_device.deinit();
+
+    const device = file_device.storageDevice();
+    try device.write(0, "changed!");
+    try device.flush();
 }
 
 fn tmpDiskPath(tmp: *std.testing.TmpDir, out: []u8) ![]const u8 {

@@ -11,6 +11,7 @@ pub const VTable = struct {
     is_read_only: *const fn (*anyopaque) bool,
     read: *const fn (*anyopaque, offset: u64, out: []u8) Error!void,
     write: *const fn (*anyopaque, offset: u64, data: []const u8) Error!void,
+    flush: *const fn (*anyopaque) Error!void,
 };
 
 pub const Device = struct {
@@ -31,6 +32,10 @@ pub const Device = struct {
 
     pub fn write(self: Device, offset: u64, data: []const u8) Error!void {
         return self.vtable.write(self.ptr, offset, data);
+    }
+
+    pub fn flush(self: Device) Error!void {
+        return self.vtable.flush(self.ptr);
     }
 };
 

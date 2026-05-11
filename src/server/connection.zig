@@ -111,6 +111,7 @@ fn transmissionLoop(stream: std.net.Stream, export_info: export_mod.Export, devi
             .read => try handleRead(stream, export_info, device, request),
             .write => try handleWrite(stream, export_info, device, request),
             .disc => return,
+            .flush => try handleFlush(stream, device, request),
             else => try sendSimpleReply(stream, .{
                 .reply_error = .einval,
                 .cookie = request.cookie,
@@ -198,6 +199,23 @@ fn handleWrite(stream: std.net.Stream, export_info: export_mod.Export, device: s
 
     try sendSimpleReply(stream, .{
         .reply_error = reply_error,
+        .cookie = request.cookie,
+    });
+}
+
+fn handleFlush(stream: std.net.Stream, device: storage.Device, request: transmission.RequestHeader) Error!void {
+    if (request.command_flags != 0 or request.offset != 0 or request.length != 0) {
+        try sendSimpleReply(stream, .{ .reply_error = .einval, .cookie = request.cookie });
+        return;
+    }
+
+    device.flush() catch {
+        try sendSimpleReply(stream, .{ .reply_error = .eio, .cookie = request.cookie });
+        return;
+    };
+
+    try sendSimpleReply(stream, .{
+        .reply_error = .ok,
         .cookie = request.cookie,
     });
 }

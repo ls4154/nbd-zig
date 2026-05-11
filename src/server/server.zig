@@ -55,7 +55,19 @@ fn runWithStorage(listen_address: std.net.Address, export_info: export_mod.Expor
 }
 
 fn transmissionFlags(read_only: bool) u16 {
-    var flags = constants.transmission_flags.has_flags;
+    var flags = constants.transmission_flags.has_flags | constants.transmission_flags.send_flush;
     if (read_only) flags |= constants.transmission_flags.read_only;
     return flags;
+}
+
+test "transmission flags advertise flush" {
+    const writable = transmissionFlags(false);
+    try std.testing.expect((writable & constants.transmission_flags.has_flags) != 0);
+    try std.testing.expect((writable & constants.transmission_flags.send_flush) != 0);
+    try std.testing.expect((writable & constants.transmission_flags.read_only) == 0);
+
+    const read_only = transmissionFlags(true);
+    try std.testing.expect((read_only & constants.transmission_flags.has_flags) != 0);
+    try std.testing.expect((read_only & constants.transmission_flags.send_flush) != 0);
+    try std.testing.expect((read_only & constants.transmission_flags.read_only) != 0);
 }
