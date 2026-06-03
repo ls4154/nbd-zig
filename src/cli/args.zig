@@ -1,6 +1,7 @@
 const std = @import("std");
 
 const server = @import("../server/mod.zig");
+const net = std.Io.net;
 
 pub const Error = error{
     HelpRequested,
@@ -12,7 +13,7 @@ pub const Error = error{
 /// Returned string fields borrow from `args`; keep that argv storage alive
 /// while the server uses the resulting config.
 pub fn parse(args: []const []const u8) !server.Config {
-    var listen_address = try std.net.Address.parseIpAndPort("127.0.0.1:10809");
+    var listen_address = try net.IpAddress.parseLiteral("127.0.0.1:10809");
     var export_name: []const u8 = "";
     var read_only = false;
     var file_path: ?[]const u8 = null;
@@ -25,9 +26,9 @@ pub fn parse(args: []const []const u8) !server.Config {
         } else if (std.mem.eql(u8, arg, "--listen")) {
             i += 1;
             if (i >= args.len) return error.MissingValue;
-            listen_address = try std.net.Address.parseIpAndPort(args[i]);
+            listen_address = try net.IpAddress.parseLiteral(args[i]);
         } else if (std.mem.startsWith(u8, arg, "--listen=")) {
-            listen_address = try std.net.Address.parseIpAndPort(arg["--listen=".len..]);
+            listen_address = try net.IpAddress.parseLiteral(arg["--listen=".len..]);
         } else if (std.mem.eql(u8, arg, "--export")) {
             i += 1;
             if (i >= args.len) return error.MissingValue;

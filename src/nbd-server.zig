@@ -1,15 +1,19 @@
 const std = @import("std");
 const nbd = @import("nbd");
 
-pub fn main() !u8 {
-    var gpa = std.heap.GeneralPurposeAllocator(.{}){};
-    defer _ = gpa.deinit();
+pub fn main(init: std.process.Init) !u8 {
+    var args = try std.process.Args.Iterator.initAllocator(init.minimal.args, init.gpa);
+    defer args.deinit();
 
-    const allocator = gpa.allocator();
-    const argv = try std.process.argsAlloc(allocator);
-    defer std.process.argsFree(allocator, argv);
+    _ = args.skip();
 
-    const config = nbd.cli.parse(argv[1..]) catch |err| switch (err) {
+    var argv: std.ArrayList([]const u8) = .empty;
+    defer argv.deinit(init.gpa);
+    while (args.next()) |arg| {
+        try argv.append(init.gpa, arg);
+    }
+
+    const config = nbd.cli.parse(argv.items) catch |err| switch (err) {
         error.HelpRequested => {
             nbd.cli.printUsage();
             return 0;
@@ -20,7 +24,7 @@ pub fn main() !u8 {
         },
     };
 
-    nbd.server.run(config) catch |err| {
+    nbd.server.run(init.io, config) catch |err| {
         std.debug.print("nbd server failed: {s}\n", .{@errorName(err)});
         return 1;
     };

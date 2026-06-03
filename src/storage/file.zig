@@ -1,26 +1,29 @@
 const std = @import("std");
 const storage = @import("storage.zig");
 
-pub const InitError = std.fs.File.OpenError || std.fs.File.GetEndPosError;
+pub const InitError = std.Io.File.OpenError || std.Io.File.LengthError;
 
 pub const Device = struct {
-    file: std.fs.File,
+    io: std.Io,
+    file: std.Io.File,
     size_bytes: u64,
     read_only: bool,
 
-    pub fn init(path: []const u8, read_only: bool) InitError!Device {
-        const mode: std.fs.File.OpenMode = if (read_only) .read_only else .read_write;
-        const file = try std.fs.cwd().openFile(path, .{ .mode = mode });
-        errdefer file.close();
+    pub fn init(io: std.Io, path: []const u8, read_only: bool) InitError!Device {
+        const mode: std.Io.Dir.OpenFileOptions.Mode = if (read_only) .read_only else .read_write;
+        const options: std.Io.Dir.OpenFileOptions = .{ .mode = mode };
+        const file = try std.Io.Dir.cwd().openFile(io, path, options);
+        errdefer file.close(io);
         return .{
+            .io = io,
             .file = file,
-            .size_bytes = try file.getEndPos(),
+            .size_bytes = try file.length(io),
             .read_only = read_only,
         };
     }
 
     pub fn deinit(self: *Device) void {
-        self.file.close();
+        self.file.close(self.io);
         self.* = undefined;
     }
 
@@ -30,18 +33,18 @@ pub const Device = struct {
 
     pub fn read(self: *Device, offset: u64, out: []u8) storage.Error!void {
         if (!storage.containsRange(self.size_bytes, offset, out.len)) return error.OutOfRange;
-        const read_len = self.file.preadAll(out, offset) catch return error.InputOutput;
+        const read_len = self.file.readPositionalAll(self.io, out, offset) catch return error.InputOutput;
         if (read_len != out.len) return error.InputOutput;
     }
 
     pub fn write(self: *Device, offset: u64, data: []const u8) storage.Error!void {
         if (self.read_only) return error.ReadOnly;
         if (!storage.containsRange(self.size_bytes, offset, data.len)) return error.OutOfRange;
-        self.file.pwriteAll(data, offset) catch return error.InputOutput;
+        self.file.writePositionalAll(self.io, data, offset) catch return error.InputOutput;
     }
 
     pub fn flush(self: *Device) storage.Error!void {
-        self.file.sync() catch return error.InputOutput;
+        self.file.sync(self.io) catch return error.InputOutput;
     }
 
     pub fn storageDevice(self: *Device) storage.Device {
@@ -88,14 +91,14 @@ test "file storage opens existing writable file" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    const file = try tmp.dir.createFile("disk.img", .{ .read = true });
-    defer file.close();
-    try file.writeAll("existing");
+    const file = try tmp.dir.createFile(std.testing.io, "disk.img", .{ .read = true });
+    defer file.close(std.testing.io);
+    try file.writeStreamingAll(std.testing.io, "existing");
 
-    var path_buf: [std.fs.max_path_bytes]u8 = undefined;
+    var path_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
     const path = try tmpDiskPath(&tmp, &path_buf);
 
-    var device = try Device.init(path, false);
+    var device = try Device.init(std.testing.io, path, false);
     defer device.deinit();
 
     try std.testing.expectEqual(@as(u64, 8), device.size());
@@ -110,24 +113,24 @@ test "file storage requires an existing file" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    var path_buf: [std.fs.max_path_bytes]u8 = undefined;
+    var path_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
     const path = try tmpDiskPath(&tmp, &path_buf);
 
-    try std.testing.expectError(error.FileNotFound, Device.init(path, false));
+    try std.testing.expectError(error.FileNotFound, Device.init(std.testing.io, path, false));
 }
 
 test "file storage supports read-only mode" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    const file = try tmp.dir.createFile("disk.img", .{ .read = true });
-    defer file.close();
-    try file.writeAll("existing");
+    const file = try tmp.dir.createFile(std.testing.io, "disk.img", .{ .read = true });
+    defer file.close(std.testing.io);
+    try file.writeStreamingAll(std.testing.io, "existing");
 
-    var path_buf: [std.fs.max_path_bytes]u8 = undefined;
+    var path_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
     const path = try tmpDiskPath(&tmp, &path_buf);
 
-    var device = try Device.init(path, true);
+    var device = try Device.init(std.testing.io, path, true);
     defer device.deinit();
 
     try std.testing.expect(device.storageDevice().isReadOnly());
@@ -140,14 +143,14 @@ test "file storage rejects out-of-range access" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    const file = try tmp.dir.createFile("disk.img", .{ .read = true });
-    defer file.close();
-    try file.writeAll("readonly");
+    const file = try tmp.dir.createFile(std.testing.io, "disk.img", .{ .read = true });
+    defer file.close(std.testing.io);
+    try file.writeStreamingAll(std.testing.io, "readonly");
 
-    var path_buf: [std.fs.max_path_bytes]u8 = undefined;
+    var path_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
     const path = try tmpDiskPath(&tmp, &path_buf);
 
-    var device = try Device.init(path, false);
+    var device = try Device.init(std.testing.io, path, false);
     defer device.deinit();
 
     try std.testing.expectEqual(@as(u64, 8), device.size());
@@ -161,14 +164,14 @@ test "file storage flushes through storage interface" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    const file = try tmp.dir.createFile("disk.img", .{ .read = true });
-    defer file.close();
-    try file.writeAll("existing");
+    const file = try tmp.dir.createFile(std.testing.io, "disk.img", .{ .read = true });
+    defer file.close(std.testing.io);
+    try file.writeStreamingAll(std.testing.io, "existing");
 
-    var path_buf: [std.fs.max_path_bytes]u8 = undefined;
+    var path_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
     const path = try tmpDiskPath(&tmp, &path_buf);
 
-    var file_device = try Device.init(path, false);
+    var file_device = try Device.init(std.testing.io, path, false);
     defer file_device.deinit();
 
     const device = file_device.storageDevice();
@@ -177,7 +180,8 @@ test "file storage flushes through storage interface" {
 }
 
 fn tmpDiskPath(tmp: *std.testing.TmpDir, out: []u8) ![]const u8 {
-    var dir_buf: [std.fs.max_path_bytes]u8 = undefined;
-    const dir_path = try tmp.dir.realpath(".", &dir_buf);
-    return std.fmt.bufPrint(out, "{s}{c}disk.img", .{ dir_path, std.fs.path.sep });
+    var dir_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const dir_path_len = try tmp.dir.realPath(std.testing.io, &dir_buf);
+    const dir_path = dir_buf[0..dir_path_len];
+    return std.fmt.bufPrint(out, "{s}{c}disk.img", .{ dir_path, std.Io.Dir.path.sep });
 }

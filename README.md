@@ -4,4 +4,4 @@ Zig implementation of the Network Block Device (NBD) protocol.
 
 ## Requirements
 
-- Zig 0.15.2
+- Zig 0.16
